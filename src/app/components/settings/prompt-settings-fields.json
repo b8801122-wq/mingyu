@@ -1,0 +1,19 @@
+{
+  "defaultTier": { "label": "默认盘面详略", "options": [
+    {"value": "standard", "label": "标准"},
+    {"value": "brief", "label": "精简"},
+    {"value": "deep", "label": "典籍"}
+  ] },
+  "timingMode": { "label": "默认岁运时间窗", "options": [
+    {"value": "auto", "label": "智能自动"},
+    {"value": "natal", "label": "仅看原局"},
+    {"value": "years", "label": "大运与近 3 年流年"},
+    {"value": "months", "label": "含近期流月"},
+    {"value": "days", "label": "含近期流日"}
+  ] },
+  "replyStyle": { "label": "AI 回复结构风格", "options": [
+    {"value": "standard", "label": "清晰易读"},
+    {"value": "concise", "label": "精简直白"},
+    {"value": "deep", "label": "专业详尽"}
+  ] }
+}

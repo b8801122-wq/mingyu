@@ -1,0 +1,92 @@
+import { LIUHE_MAP, LIUCHONG_MAP, type EarthlyBranch } from '../ganzhi-foundation';
+import { evaluateSchoolRules, clampScore, compareWuxing, BRANCH_ELEMENT, STEM_ELEMENT, signals, schoolNotes, renderNote } from './shared';
+
+const LIUREN_AUSPICIOUS_GODS = new Set(['贵人', '青龙', '六合', '太常', '太阴', '天后']);
+const LIUREN_CHALLENGE_GODS = new Set(['白虎', '玄武', '螣蛇', '腾蛇', '朱雀', '勾陈', '天空']);
+
+export function evaluateLiurenSchoolAlgorithms(
+  data: {
+    transmissionRule?: string; transmissionPattern?: string; guaTi?: string[]; patternTags?: string[];
+    xunKong?: string[]; noblemanBranch?: string; ganzhi?: { day?: string; month?: string; hour?: string };
+    fourLessons?: Array<{ name?: string; upper: string; lower?: string; god: string }>;
+    threeTransmissions: Array<{ branch: string; god: string; relative?: string; stage?: string }>;
+    shenShaFacts?: Array<{ name: string; target: string }>;
+  },
+  schools: readonly ('keti' | 'bifafu' | 'leishen')[] | undefined,
+) {
+  const transmissions = data.threeTransmissions;
+  const [chu, , mo] = transmissions;
+  const voidSet = new Set(data.xunKong ?? []);
+  const dayStem = data.ganzhi?.day?.[0] ?? '';
+  const dayStemElem = STEM_ELEMENT[dayStem] ?? '';
+  const [chuElem = '', zhongElem = '', moElem = ''] = transmissions.map((item) => BRANCH_ELEMENT[item.branch] ?? '');
+  const chuVoid = voidSet.has(chu?.branch), moVoid = voidSet.has(mo?.branch);
+  const chuZhongRel = compareWuxing(chuElem, zhongElem), zhongMoRel = compareWuxing(zhongElem, moElem);
+  const moVsDay = compareWuxing(dayStemElem, moElem);
+  const moGodGood = Boolean(mo && LIUREN_AUSPICIOUS_GODS.has(mo.god));
+  const moGodBad = Boolean(mo && LIUREN_CHALLENGE_GODS.has(mo.god));
+  const chuGodGood = Boolean(chu && LIUREN_AUSPICIOUS_GODS.has(chu.god));
+  const forward = chuZhongRel === '主生客' && zhongMoRel === '主生客';
+  const reverse = chuZhongRel === '客生主' && zhongMoRel === '客生主';
+  const clash = [chuZhongRel, zhongMoRel].some((relation) => relation === '主克客' || relation === '客克主');
+  const balance = schoolNotes.liuren;
+  const flow = forward ? balance.forward : reverse ? balance.reverse : clash ? balance.clash : balance.even;
+  const empty = chuVoid && moVoid ? balance.bothVoid
+    : chuVoid ? renderNote(balance.firstVoid, { branch: chu?.branch })
+      : moVoid ? renderNote(balance.lastVoid, { branch: mo?.branch }) : '';
+  const end = balance.outcomes[moVsDay];
+  const transmissionFlow = signals(flow, empty, renderNote(end.text, { branch: mo?.branch, moElem, dayStem, dayStemElem })).join('；');
+  const l1 = data.fourLessons?.[0];
+  const l3 = data.fourLessons?.[2];
+  const relation = balance.lessons[compareWuxing(BRANCH_ELEMENT[l1?.upper ?? ''] ?? '', BRANCH_ELEMENT[l3?.upper ?? ''] ?? '')];
+  const he = l1 && l3 && LIUHE_MAP[l1.upper as EarthlyBranch] === l3.upper;
+  const chong = l1 && l3 && LIUCHONG_MAP[l1.upper as EarthlyBranch] === l3.upper;
+  const lessonTags = signals(relation.text, he && balance.he, chong && balance.chong);
+  const lessonInteraction = l1 && l3 ? `干上${l1.upper}(${l1.god})与支上${l3.upper}(${l3.god})：${lessonTags.join('、')}` : '';
+  const describe = (t: NonNullable<typeof chu>) => `${t.branch}(${t.god})`;
+  const goodTrans = data.threeTransmissions.filter((t) => LIUREN_AUSPICIOUS_GODS.has(t.god)).map(describe);
+  const badTrans = data.threeTransmissions.filter((t) => LIUREN_CHALLENGE_GODS.has(t.god)).map(describe);
+  const supports = moVsDay === '客生主' || moVsDay === '比和';
+  const resists = moVsDay === '客克主';
+  const verdictLine = moVoid || (resists && moGodBad) ? balance.verdicts.blocked
+    : supports && moGodGood ? balance.verdicts.supported : chuVoid && moGodGood ? balance.verdicts.delayed
+      : chuGodGood && moGodBad ? balance.verdicts.lateRisk : balance.verdicts.mixed;
+  const noble = data.noblemanBranch && !voidSet.has(data.noblemanBranch);
+  const ketiScore = clampScore(58 + (forward ? 14 : reverse ? 8 : clash ? -8 : 0) + end.score
+    + (moGodGood ? 8 : 0) - (moGodBad ? 8 : 0) - (chuVoid ? 6 : 0) - (moVoid ? 14 : 0));
+  const bifafuScore = clampScore(56 + (l1 && l3 ? relation.score : 0) + (he ? 10 : 0) - (chong ? 10 : 0)
+    - (moVoid ? 10 : 0) + (supports ? 8 : resists ? -10 : 0));
+  const leishenScore = clampScore(56 + 10 * (goodTrans.length - badTrans.length) - (chuVoid ? 5 : 0) - (moVoid ? 12 : 0) + (noble ? 6 : 0));
+  const liurenTone = (score: number, prefix: string) =>
+    prefix + '·' + (score >= 70 ? '走势偏吉' : score >= 50 ? '吉凶互见' : '终局偏阻');
+  const liurenFav = signals(supports && `末传${mo?.branch ?? ''}生扶日干`,
+    goodTrans.length && `三传吉将：${goodTrans.join('、')}`, forward && '三传顺生递进');
+  const liurenRisk = signals(moVoid && `末传${mo?.branch ?? ''}落旬空`, chuVoid && `初传${chu?.branch ?? ''}落旬空`,
+    resists && `末传${mo?.branch ?? ''}克制日干`, badTrans.length && `三传凶将：${badTrans.join('、')}`);
+
+  return evaluateSchoolRules('liuren', schools, 'leishen', {
+    keti: () => ({
+      transmissionRule: data.transmissionRule ?? '常规取传',
+      transmissionPattern: data.transmissionPattern ? `（${data.transmissionPattern}）` : '',
+      threeTransmissions: transmissions.map((t) =>
+        `${t.branch}(${t.god}${t.relative ? '·' + t.relative : ''}${voidSet.has(t.branch) ? '·空' : ''})`).join(' → '),
+      transmissionFlow, guaTi: data.guaTi?.join('、'), verdictLine, liurenFav, liurenRisk, ketiScore,
+      stance: liurenTone(ketiScore, '三传走势'),
+    }),
+    bifafu: () => ({
+      firstBranch: chu?.branch ?? '', lastBranch: mo?.branch ?? '',
+      patterns: data.patternTags?.slice(0, 6).join('、') || '常规传序',
+      lessonInteraction, transmissionFlow, verdictLine, bifafuScore,
+      stance: liurenTone(bifafuScore, '干支交涉'), concord: lessonInteraction.includes('六合'),
+      support: lessonInteraction.includes('支上生干上') || lessonInteraction.includes('比和'),
+      opposition: lessonInteraction.includes('六冲'), pressure: lessonInteraction.includes('支上克干上'),
+      liurenFav: liurenFav.slice(0, 1), liurenRisk: liurenRisk.slice(0, 2), keyConclusion: lessonInteraction || verdictLine,
+    }),
+    leishen: () => ({
+      data, noble, noblemanBranch: data.noblemanBranch ?? '未列', voidBranches: data.xunKong?.join('、') || '无',
+      goodTrans, badTrans, goodGods: goodTrans.join('、') || '无', badGods: badTrans.join('、') || '无',
+      shenSha: data.shenShaFacts?.slice(0, 5).map((item) => `${item.name}(${item.target})`).join('、'),
+      verdictLine, stance: liurenTone(leishenScore, '天将神煞'), moVoid, leishenScore,
+    }),
+  });
+}
